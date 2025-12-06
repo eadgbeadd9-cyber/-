@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <!-- 모바일 앱처럼 보이기 위한 핵심 메타 태그들 -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#4f46e5">
+    <meta name="format-detection" content="telephone=no">
+    
+    <title>계시록외우기</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <style>
+        /* 모바일 터치감 개선 */
+        * {
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+        
+        body {
+            /* 아이폰 노치 영역 대응 */
+            padding-top: env(safe-area-inset-top);
+            padding-bottom: env(safe-area-inset-bottom);
+            background-color: #f1f5f9;
+            /* 스크롤 튕김 방지 */
+            overscroll-behavior-y: none;
+        }
+
+        /* 스크롤바 숨기기 (앱처럼 깔끔하게) */
+        .hide-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .hide-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        
+        .completed-line { position: relative; }
+        .completed-line::after {
+            content: ''; position: absolute; left: 0; top: 50%; width: 100%; height: 2px;
+            background-color: #94a3b8; transform: scaleX(0); transform-origin: left;
+            transition: transform 0.3s ease-in-out;
+        }
+        .completed .completed-line::after { transform: scaleX(1); }
+
+        /* 터치 시 눌리는 효과 (햅틱 느낌) */
+        .active-scale:active {
+            transform: scale(0.98);
+        }
+    </style>
+</head>
+<body class="flex flex-col h-screen overflow-hidden font-sans text-slate-800 select-none">
+
+    <!-- 상단 헤더 (앱 바) -->
+    <header class="bg-indigo-600 text-white pt-4 pb-4 px-6 shadow-lg z-10 flex-shrink-0">
+        <div class="flex justify-between items-center">
+            <div>
+                <h1 class="text-xl font-bold tracking-tight">Daily Routine</h1>
+                <p class="text-indigo-200 text-xs mt-0.5" id="date-display">loading...</p>
+            </div>
+            <div class="bg-indigo-500 w-10 h-10 rounded-full flex items-center justify-center shadow-inner">
+                <i class="fas fa-redo-alt text-lg"></i>
+            </div>
+        </div>
+    </header>
+
+    <!-- 리스트 영역 (스크롤 가능) -->
+    <main class="flex-grow overflow-y-auto hide-scrollbar p-4" id="todo-list-container">
+        <!-- 자바스크립트로 리스트 렌더링 -->
+    </main>
+
+    <!-- 하단 컨트롤 바 -->
+    <footer class="bg-white border-t border-slate-200 p-4 pb-8 flex justify-between items-center shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)] z-10 flex-shrink-0">
+        <div class="flex flex-col">
+            <span class="text-xs text-slate-400 font-medium">진행률</span>
+            <span id="task-count" class="text-lg font-bold text-indigo-600">0/22</span>
+        </div>
+        
+        <!-- 강제 초기화 버튼 -->
+        <button id="reset-btn" class="active-scale bg-slate-100 text-slate-500 px-4 py-2.5 rounded-xl text-sm font-medium hover:bg-slate-200 transition-colors flex items-center gap-2">
+            <i class="fas fa-sync-alt"></i>
+            <span>리셋</span>
+        </button>
+    </footer>
+
+    <!-- 자바스크립트 로직 -->
+    <script>
+        const STORAGE_KEY = 'daily_numbers_app_v1';
+        const STORAGE_DATE_KEY = 'daily_numbers_app_date';
+        
+        // DOM 요소
+        const todoListContainer = document.getElementById('todo-list-container');
+        const taskCountDisplay = document.getElementById('task-count');
+        const dateDisplay = document.getElementById('date-display');
+        const resetBtn = document.getElementById('reset-btn');
+
+        let todos = [];
+
+        // 앱 초기화
+        function initApp() {
+            loadTodos();
+            checkDailyReset(); 
+            renderDate();
+            renderTodos();
+            
+            // 리셋 버튼 이벤트
+            resetBtn.onclick = handleReset;
+        }
+
+        // 1~22 데이터 생성
+        function generateInitialData() {
+            const initialTodos = [];
+            for (let i = 1; i <= 22; i++) {
+                initialTodos.push({
+                    id: 'fixed-' + i,
+                    text: i.toString(), // 단순히 숫자만 표시
+                    isCompleted: false,
+                    isDaily: true 
+                });
+            }
+            return initialTodos;
+        }
+
+        function loadTodos() {
+            const storedData = localStorage.getItem(STORAGE_KEY);
+            if (storedData) {
+                todos = JSON.parse(storedData);
+            } else {
+                todos = generateInitialData();
+                saveTodos();
+            }
+        }
+
+        function saveTodos() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(todos));
+            updateTaskCount();
+        }
+
+        // 매일 자정 초기화 로직
+        function checkDailyReset() {
+            const today = new Date().toLocaleDateString();
+            const lastDate = localStorage.getItem(STORAGE_DATE_KEY);
+
+            if (lastDate !== today) {
+                todos = todos.map(todo => ({ ...todo, isCompleted: false }));
+                saveTodos();
+                localStorage.setItem(STORAGE_DATE_KEY, today);
+            }
+        }
+
+        function handleToggle(id) {
+            // 햅틱 피드백 (진동) - 모바일에서만 작동
+            if (navigator.vibrate) navigator.vibrate(10); 
+
+            todos = todos.map(t => t.id === id ? { ...t, isCompleted: !t.isCompleted } : t);
+            saveTodos();
+            renderTodos();
+        }
+
+        function handleReset() {
+            if(confirm('오늘의 기록을 초기화하시겠습니까?')) {
+                if (navigator.vibrate) navigator.vibrate(30);
+                todos = todos.map(t => ({ ...t, isCompleted: false }));
+                saveTodos();
+                renderTodos();
+            }
+        }
+
+        function renderTodos() {
+            todoListContainer.innerHTML = '';
+            
+            todos.forEach(todo => {
+                const el = document.createElement('div');
+                // 디자인: 카드 형태, 터치하기 좋은 크기
+                const bgClass = todo.isCompleted 
+                    ? 'bg-indigo-50 border-indigo-200 shadow-inner' 
+                    : 'bg-white border-slate-100 shadow-sm active-scale';
+                
+                const textClass = todo.isCompleted 
+                    ? 'text-indigo-400 font-bold line-through decoration-2 decoration-indigo-300' 
+                    : 'text-slate-700 font-bold text-xl';
+                
+                const checkIcon = todo.isCompleted
+                    ? '<i class="fas fa-check-circle text-2xl text-indigo-500"></i>'
+                    : '<div class="w-6 h-6 rounded-full border-2 border-slate-200"></div>';
+
+                el.className = `flex items-center justify-between p-4 mb-3 rounded-2xl border cursor-pointer transition-all duration-200 ${bgClass}`;
+                el.onclick = () => handleToggle(todo.id);
+
+                el.innerHTML = `
+                    <span class="${textClass} ml-2">${todo.text}</span>
+                    <div class="mr-2">${checkIcon}</div>
+                `;
+                todoListContainer.appendChild(el);
+            });
+            updateTaskCount();
+        }
+
+        function updateTaskCount() {
+            const completed = todos.filter(t => t.isCompleted).length;
+            const total = todos.length;
+            // 진행률에 따라 색상 변경
+            const percent = Math.round((completed / total) * 100);
+            taskCountDisplay.textContent = `${percent}% (${completed}/${total})`;
+        }
+
+        function renderDate() {
+            dateDisplay.textContent = new Date().toLocaleDateString('ko-KR', { 
+                month: 'long', day: 'numeric', weekday: 'short' 
+            });
+        }
+
+        initApp();
+    </script>
+</body>
+</html>
